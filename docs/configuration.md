@@ -20,6 +20,7 @@ Both use the same `"otel"` key:
     "headers": {},
     "serviceName": "pi",
     "captureContent": "metadata_only",
+    "redact": true,
     "spanNaming": "legacy",
     "sampleRatio": 1.0,
     "signals": { "traces": true, "metrics": false, "logs": false }
@@ -37,6 +38,7 @@ Both use the same `"otel"` key:
 | `headers` | `{}` | Map of OTLP headers — use for auth tokens to cloud backends. |
 | `serviceName` | `"pi"` | Value of the `service.name` resource attribute. |
 | `captureContent` | `"metadata_only"` | Controls how much GenAI content lands on spans. See [Content capture](#content-capture). |
+| `redact` | `true` | Mask secrets (API keys, tokens, env-style `*_TOKEN=` values) in every exported attribute, event and log body. See [Secret redaction](#secret-redaction). |
 | `spanNaming` | `"legacy"` | `legacy` keeps the `pi.*` span names; `genai` emits OTel GenAI agent span names. See [Span naming](#span-naming). |
 | `sampleRatio` | `1.0` | Probabilistic head sampling (`TraceIdRatioBased` wrapped in `ParentBased`). `1.0` = all spans; `0.1` = 10%. |
 | `propagateToShell` | `false` | Pass `TRACEPARENT` / `TRACESTATE` to processes started by the `bash` and `powershell` tools. See [Shell propagation](#shell-propagation). |
@@ -61,6 +63,7 @@ Both use the same `"otel"` key:
 | --- | --- |
 | `PI_OTEL_DISABLED=1` | Disables the extension entirely |
 | `PI_OTEL_CAPTURE_CONTENT` | `metadata_only` \| `no_tool_content` \| `full` |
+| `PI_OTEL_REDACT` | `0`/`false` disables, `1`/`true` enables [secret redaction](#secret-redaction) (overrides `redact`) |
 | `PI_OTEL_SPAN_NAMING` | `legacy` \| `genai` |
 | `PI_OTEL_METRICS=1` | Enables the metrics signal |
 | `PI_OTEL_LOGS=1` | Enables the logs signal |
@@ -92,6 +95,30 @@ Names follow the [OTel GenAI agent span conventions](https://github.com/open-tel
 | `"full"` | All content including tool inputs and outputs. Each attribute capped at 60 KB. |
 
 `true` is accepted as an alias for `"full"`.
+
+## Secret redaction
+
+On by default (`redact: true`, `PI_OTEL_REDACT=0` to disable). Secrets are masked in two places: when content is built (`clampAttr`, before the 60 KB truncation) and again in a wrapper around the OTLP trace and log exporters, which scrubs every string attribute, event attribute, span name, status message and log body before export. Nothing pi-otel's SDK exports skips the second pass.
+
+Masked patterns:
+
+| Kind | Pattern |
+| --- | --- |
+| `ops` | 1Password service-account tokens `ops_…` (50+ base64 chars) |
+| `anthropic` | `sk-ant-…` |
+| `openai` | `sk-…`, `sk-proj-…` (20+ chars, at least one digit) |
+| `github` | `ghp_` / `gho_` / `ghs_` / `ghu_` / `ghr_` / `github_pat_` |
+| `slack` | `xoxa-` / `xoxb-` / `xoxp-` / `xoxr-` |
+| `aws` | access key ids `AKIA` + 16 chars |
+| `logfire` | `pylf_…` (20+ chars) |
+| `auth` | `Bearer …` / `Basic …` credentials after `Authorization:` or `Authorization=` |
+| `env` | the **value** of an assignment whose key contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD` or `CREDENTIAL`, or is `Authorization` (any case): `export FOO_TOKEN=v`, `FOO_TOKEN="v"`, `FOO_TOKEN='v'`, `"FOO_TOKEN": "v"`, and the JSON-escaped forms (`\"FOO_TOKEN\": \"v\"`, `FOO_TOKEN=\"v\"`) |
+
+Env values that are variable or command references (`$OTHER`, `$(op read …)`), short integers or booleans (`max_tokens=4096`, `USE_KEY=true`) are left alone.
+
+Replacement format: `[REDACTED:<kind>:<first 8 hex of sha256(secret)>]`, e.g. `[REDACTED:ops:3f9a1c0e]`. No character of the secret is kept. The hash prefix lets you correlate occurrences across spans and confirm which credential leaked: `printf %s "$candidate" | sha256sum | cut -c1-8`. A low-entropy value (a short password) is guess-confirmable from that prefix; provider tokens are not.
+
+Redaction is pattern-based. A secret in a format not listed above (e.g. a bare high-entropy string with no telltale prefix or key) is exported as-is under `captureContent: "full"`.
 
 ## Logs signal
 

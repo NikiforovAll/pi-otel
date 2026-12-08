@@ -31,8 +31,13 @@ import {
 } from "@opentelemetry/semantic-conventions/incubating";
 import { ATTR_PI_CWD } from "../attrs.js";
 import type { OtelConfig } from "../config.js";
+import { setRedactionEnabled } from "../redact.js";
 import { buildBridgeDiagLogger, resetLogHandles } from "./logs.js";
 import { resetMetricHandles } from "./metrics.js";
+import {
+  RedactingLogRecordExporter,
+  RedactingSpanExporter,
+} from "./redact-exporter.js";
 
 export type NotifySeverity = "info" | "warning" | "error";
 export type Notify = (msg: string, severity?: NotifySeverity) => void;
@@ -171,6 +176,9 @@ export function initSdk(
   opts: { silentSuccess?: boolean } = {},
 ): NodeSDK | null {
   if (!cfg.enabled || !cfg.signals.traces) return null;
+  // Process-global, like the SDK; the exporter wrappers stay installed and
+  // consult this flag per export.
+  setRedactionEnabled(cfg.redact);
   if (initOnce) return sdk;
 
   // A second registration does not throw: @opentelemetry/api logs a diag
@@ -202,7 +210,9 @@ export function initSdk(
     proto: ProtoExporter,
     http: HttpExporter,
   });
-  const spanProcessor = new BatchSpanProcessor(traceExporter);
+  const spanProcessor = new BatchSpanProcessor(
+    new RedactingSpanExporter(traceExporter),
+  );
 
   const sampler =
     cfg.sampleRatio < 1.0
@@ -233,7 +243,9 @@ export function initSdk(
       proto: LogProtoExporter,
       http: LogHttpExporter,
     });
-    sdkOpts.logRecordProcessors = [new BatchLogRecordProcessor(logExporter)];
+    sdkOpts.logRecordProcessors = [
+      new BatchLogRecordProcessor(new RedactingLogRecordExporter(logExporter)),
+    ];
   }
 
   sdk = new NodeSDK(sdkOpts as ConstructorParameters<typeof NodeSDK>[0]);
