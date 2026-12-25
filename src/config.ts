@@ -17,6 +17,8 @@ export interface OtelConfig {
   headers: Record<string, string>;
   serviceName: string;
   captureContent: ContentCapture;
+  /** Mask secrets in exported content (default true). See redact.ts. */
+  redact: boolean;
   spanNaming: SpanNaming;
   sampleRatio: number;
   propagateToShell: boolean;
@@ -38,6 +40,7 @@ interface SettingsShape {
     headers: Record<string, string>;
     serviceName: string;
     captureContent: ContentCapture | boolean;
+    redact: boolean;
     spanNaming: string;
     sampleRatio: number;
     propagateToShell: boolean;
@@ -166,6 +169,15 @@ export function resolveConfig(cwd: string): OtelConfig {
     process.env.PI_OTEL_CAPTURE_CONTENT ?? merged?.captureContent,
   );
 
+  // On unless explicitly turned off; env wins over settings.
+  const envRedact = process.env.PI_OTEL_REDACT?.trim().toLowerCase();
+  const redact =
+    envRedact === "0" || envRedact === "false"
+      ? false
+      : envRedact === "1" || envRedact === "true"
+        ? true
+        : merged?.redact !== false;
+
   const spanNaming = normalizeSpanNaming(
     process.env.PI_OTEL_SPAN_NAMING ?? merged?.spanNaming,
   );
@@ -182,6 +194,7 @@ export function resolveConfig(cwd: string): OtelConfig {
     headers,
     serviceName,
     captureContent,
+    redact,
     spanNaming,
     sampleRatio,
     propagateToShell:
