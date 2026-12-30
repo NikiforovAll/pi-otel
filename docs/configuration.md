@@ -40,6 +40,7 @@ Both use the same `"otel"` key:
 | `spanNaming` | `"legacy"` | `legacy` keeps the `pi.*` span names; `genai` emits OTel GenAI agent span names. See [Span naming](#span-naming). |
 | `sampleRatio` | `1.0` | Probabilistic head sampling (`TraceIdRatioBased` wrapped in `ParentBased`). `1.0` = all spans; `0.1` = 10%. |
 | `propagateToShell` | `false` | Pass `TRACEPARENT` / `TRACESTATE` to processes started by the `bash` and `powershell` tools. See [Shell propagation](#shell-propagation). |
+| `inheritTraceContext` | `false` | Join an existing trace from the parent process via `TRACEPARENT` / `TRACESTATE` env vars. See [Inbound trace context](#inbound-trace-context). |
 | `signals.traces` | `true` | Emit trace spans. |
 | `signals.metrics` | `false` | Emit token / cost / latency histograms. Enable with `PI_OTEL_METRICS=1`. |
 | `signals.logs` | `false` | Emit lifecycle LogRecords and bridge OTel SDK diag to OTLP. Enable with `PI_OTEL_LOGS=1`. |
@@ -65,6 +66,7 @@ Both use the same `"otel"` key:
 | `PI_OTEL_METRICS=1` | Enables the metrics signal |
 | `PI_OTEL_LOGS=1` | Enables the logs signal |
 | `PI_OTEL_PROPAGATE_TO_SHELL=1` | Enables `propagateToShell` |
+| `PI_OTEL_INHERIT_TRACE_CONTEXT=1` | Enables `inheritTraceContext` |
 
 ## Span naming
 
@@ -130,6 +132,19 @@ How it works and what to expect:
 - The sampling decision travels with the header. A sampled-out call injects flags `00`, and the child drops its spans too.
 - The child needs its own OpenTelemetry SDK with an env-aware propagator to pick the header up. Without one, `TRACEPARENT` is an inert variable.
 - When pi-otel is disabled at runtime, for example another SDK owns the process, the override still exists but injects nothing.
+
+## Inbound trace context
+
+When pi is launched by another process (a Python orchestrator, a shell script, another agent), the parent can hand its trace to pi through the standard W3C environment variables. With `inheritTraceContext: true` (or `PI_OTEL_INHERIT_TRACE_CONTEXT=1`), pi-otel reads `TRACEPARENT` and `TRACESTATE` from the process environment and makes the root `pi.interaction` span a child of the span named there. Turns, LLM requests, and tools follow as usual under it.
+
+```jsonc
+{ "otel": { "inheritTraceContext": true } }
+```
+
+- Off by default — sessions keep starting a new root trace unless the setting is enabled.
+- Missing, malformed, or all-zero `TRACEPARENT` values are ignored; the interaction starts a new root trace as before.
+- The sampling flag in `TRACEPARENT` is honoured: when the parent span is not sampled, pi-otel drops the interaction spans too.
+- Only the interaction root is affected. Turn on `propagateToShell` as well if shell children should join the tree.
 
 ## Running alongside other OpenTelemetry extensions
 

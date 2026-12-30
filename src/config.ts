@@ -20,6 +20,7 @@ export interface OtelConfig {
   spanNaming: SpanNaming;
   sampleRatio: number;
   propagateToShell: boolean;
+  inheritTraceContext: boolean;
   signals: {
     traces: boolean;
     metrics: boolean;
@@ -41,6 +42,7 @@ interface SettingsShape {
     spanNaming: string;
     sampleRatio: number;
     propagateToShell: boolean;
+    inheritTraceContext: boolean;
     signals: Partial<{ traces: boolean; metrics: boolean; logs: boolean }>;
     logLevel: string;
   }>;
@@ -187,6 +189,9 @@ export function resolveConfig(cwd: string): OtelConfig {
     propagateToShell:
       envTrue(process.env.PI_OTEL_PROPAGATE_TO_SHELL) ||
       merged?.propagateToShell === true,
+    inheritTraceContext:
+      envTrue(process.env.PI_OTEL_INHERIT_TRACE_CONTEXT) ||
+      merged?.inheritTraceContext === true,
     signals: {
       traces: merged?.signals?.traces !== false,
       metrics:

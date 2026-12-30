@@ -125,6 +125,7 @@ export default function (pi: ExtensionAPI): void {
       spanNaming: cfg.spanNaming,
       cwd: cfg.cwd,
       sessionId: () => sessionIdRef,
+      inheritTraceContext: cfg.inheritTraceContext,
     });
     pi.events.emit("pi-otel:status", {
       state: "ready",
