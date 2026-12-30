@@ -12,6 +12,7 @@
 import {
   type Context,
   context as otelContext,
+  propagation,
   type Span,
   SpanKind,
   type SpanOptions,
@@ -84,6 +85,23 @@ export interface SpanTrackerOpts {
   cwd: string;
   /** Defaults to "legacy" — existing dashboards key off the `pi.*` names. */
   spanNaming?: SpanNaming;
+  /** Join a parent trace from `TRACEPARENT` / `TRACESTATE` env vars. */
+  inheritTraceContext?: boolean;
+}
+
+/**
+ * Extract W3C trace context from `TRACEPARENT` / `TRACESTATE` into the active
+ * context. Missing or invalid values leave `base` unchanged, so the caller
+ * still opens a new root trace.
+ */
+export function extractInboundTraceContext(
+  env: NodeJS.ProcessEnv = process.env,
+  base: Context = otelContext.active(),
+): Context {
+  const carrier: Record<string, string> = {};
+  if (env.TRACEPARENT) carrier.traceparent = env.TRACEPARENT;
+  if (env.TRACESTATE) carrier.tracestate = env.TRACESTATE;
+  return propagation.extract(base, carrier);
 }
 
 interface ToolSlot {
@@ -245,16 +263,18 @@ export class SpanTracker {
       }
     }
     if (this.genai) attrs[ATTR_AGENT_NAME] = GEN_AI_AGENT_NAME_PI;
-    const span = this.opts.tracer.startSpan(
-      ...this.spanOpts(
-        SPAN_INTERACTION,
-        `${OP_INVOKE_AGENT} ${GEN_AI_AGENT_NAME_PI}`,
-        SpanKind.INTERNAL,
-        attrs,
-        OP_INVOKE_AGENT,
-      ),
+    const parentCtx = this.opts.inheritTraceContext
+      ? extractInboundTraceContext()
+      : otelContext.active();
+    const [spanName, spanOptions] = this.spanOpts(
+      SPAN_INTERACTION,
+      `${OP_INVOKE_AGENT} ${GEN_AI_AGENT_NAME_PI}`,
+      SpanKind.INTERNAL,
+      attrs,
+      OP_INVOKE_AGENT,
     );
-    const ctx = trace.setSpan(otelContext.active(), span);
+    const span = this.opts.tracer.startSpan(spanName, spanOptions, parentCtx);
+    const ctx = trace.setSpan(parentCtx, span);
     this.interaction = { span, ctx };
   }
 

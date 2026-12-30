@@ -74,6 +74,8 @@ Custom providers that skip pi's `onPayload` hook (pi-vertex and others) still ge
 
 `propagateToShell: true` (default `false`) passes `TRACEPARENT` to processes started by the `bash` and `powershell` tools, so instrumented children nest under the tool span. It overrides the built-in tool, which pi reports with a one-time warning. See [shell propagation](https://nikiforovall.blog/pi-otel/configuration#shell-propagation).
 
+`inheritTraceContext: true` (default `false`) makes the root `pi.interaction` span a child of the span named in `TRACEPARENT` / `TRACESTATE`, so pi started by an instrumented parent process joins the parent's trace. See [inbound trace context](https://nikiforovall.blog/pi-otel/configuration#inbound-trace-context).
+
 Only one OpenTelemetry SDK can own a process. If another extension registers its providers first, pi-otel warns once and stays disabled instead of silently routing spans into the other SDK. See [running alongside other OTel extensions](https://nikiforovall.blog/pi-otel/configuration#running-alongside-other-opentelemetry-extensions).
 
 Full reference — settings, env vars, content capture modes, sampling, logs signal, and extensibility: [nikiforovall.blog/pi-otel/configuration](https://nikiforovall.blog/pi-otel/configuration)
