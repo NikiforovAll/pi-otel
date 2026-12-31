@@ -16,7 +16,13 @@ import { OTLPMetricExporter as MetricProtoExporter } from "@opentelemetry/export
 import { OTLPTraceExporter as GrpcExporter } from "@opentelemetry/exporter-trace-otlp-grpc";
 import { OTLPTraceExporter as HttpExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { OTLPTraceExporter as ProtoExporter } from "@opentelemetry/exporter-trace-otlp-proto";
-import { Resource } from "@opentelemetry/resources";
+import {
+  type DetectorSync,
+  envDetector,
+  hostDetector,
+  processDetectorSync,
+  Resource,
+} from "@opentelemetry/resources";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { NodeSDK } from "@opentelemetry/sdk-node";
@@ -31,7 +37,11 @@ import {
 } from "@opentelemetry/semantic-conventions/incubating";
 import { ATTR_PI_CWD } from "../attrs.js";
 import type { OtelConfig } from "../config.js";
-import { setRedactionEnabled } from "../redact.js";
+import {
+  redactArgs,
+  redactAttributes,
+  setRedactionEnabled,
+} from "../redact.js";
 import { buildBridgeDiagLogger, resetLogHandles } from "./logs.js";
 import { resetMetricHandles } from "./metrics.js";
 import {
@@ -41,6 +51,19 @@ import {
 
 export type NotifySeverity = "info" | "warning" | "error";
 export type Notify = (msg: string, severity?: NotifySeverity) => void;
+
+// The command line lands in the resource (process.command_args), which the
+// redacting exporters do not touch, so it is masked where it is detected. That
+// covers traces, logs and metrics.
+const redactedProcessDetector: DetectorSync = {
+  detect(config) {
+    const attrs = { ...processDetectorSync.detect(config).attributes };
+    const args = attrs["process.command_args"];
+    if (Array.isArray(args))
+      attrs["process.command_args"] = redactArgs(args.map(String));
+    return new Resource(redactAttributes(attrs) ?? {});
+  },
+};
 
 let sdk: NodeSDK | null = null;
 let initOnce = false;
@@ -223,6 +246,8 @@ export function initSdk(
 
   const sdkOpts: Record<string, unknown> = {
     resource,
+    // NodeSDK's default detectors, with the process one masked.
+    resourceDetectors: [envDetector, redactedProcessDetector, hostDetector],
     spanProcessor,
     ...(sampler ? { sampler } : {}),
   };

@@ -104,6 +104,7 @@ Masked patterns:
 
 | Kind | Pattern |
 | --- | --- |
+| `pem` | PEM private key blocks of any type (`-----BEGIN … PRIVATE KEY-----`, also PGP): plain, JSON-escaped, indented, or cut off at either end, and base64 that decodes to one. Certificates and public keys are left as they are. See below for what is not caught |
 | `ops` | 1Password service-account tokens `ops_…` (50+ base64 chars) |
 | `anthropic` | `sk-ant-…` |
 | `openai` | `sk-…`, `sk-proj-…` (20+ chars, at least one digit) |
@@ -113,6 +114,10 @@ Masked patterns:
 | `logfire` | `pylf_…` (20+ chars) |
 | `auth` | `Bearer …` / `Basic …` credentials after `Authorization:` or `Authorization=` |
 | `env` | the **value** of an assignment whose key contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD` or `CREDENTIAL`, or is `Authorization` (any case): `export FOO_TOKEN=v`, `FOO_TOKEN="v"`, `FOO_TOKEN='v'`, `"FOO_TOKEN": "v"`, and the JSON-escaped forms (`\"FOO_TOKEN\": \"v\"`, `FOO_TOKEN=\"v\"`) |
+
+The resource attribute `process.command_args` is masked with the same patterns, and so is the argument after a flag ending in `key`, `token`, `secret` or `password` (`--api-key <value>`). This covers traces, logs and metrics. pi-otel uses a fixed list of resource detectors (env, process, host), so `OTEL_NODE_RESOURCE_DETECTORS` has no effect.
+
+Private keys that are **not** caught: key lines with neither the BEGIN nor the END line (a slice from the middle of a file); cut-off blocks whose lines each carry a prefix or their own quotes (`grep -n`, `cat -n`, a list of quoted lines); the key body or DER bytes without PEM lines; base64 of a PEM block that is wrapped under 40 columns or has a prefix on each line; a cut-off key in JSON that writes `/` as `\/`; a block of more than 100,000 characters; hex, gzip, URL or double base64 encoding; formats that are not PEM (PuTTY `.ppk`, SSH2 `---- BEGIN`, age).
 
 Env values that are variable or command references (`$OTHER`, `$(op read …)`), short integers or booleans (`max_tokens=4096`, `USE_KEY=true`) are left alone.
 
